@@ -1,0 +1,33 @@
+#!/usr/bin/expect -f
+# Drives a Claude Code session through the demo tour for the README GIF.
+# Run from the repo root:
+#   asciinema rec --headless --window-size 140x40 -c "expect docs/record-demo.exp" docs/tour.cast
+#   agg docs/tour.cast docs/tour.gif
+set timeout 40
+set stty_init "rows 40 columns 140"
+set send_slow {1 .04}
+
+proc pump {secs} {
+  expect -timeout $secs timeout {} eof { exit 0 }
+}
+
+# Launched from inside another Claude session, drop its child-session marker.
+spawn -noecho env -u CLAUDE_CODE_CHILD_SESSION claude
+pump 8
+# A first run in an untrusted folder asks to trust it: Enter accepts.
+send "\r"
+pump 3
+send -s "/tour How a tour is recorded"
+pump 1
+send "\r"
+pump 4
+foreach i {1 2 3 4 5 6 7 8} {
+  send "n"
+  pump 2
+}
+send "e"
+pump 3
+send "\x03"
+pump 1
+send "\x03"
+pump 3

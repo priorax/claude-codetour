@@ -1,0 +1,140 @@
+import { expect, test } from 'claude-code/testing'
+
+const SRC = ['import x', 'function pay() {', '  charge()', '  save()', '}', 'export {}'].join('\n')
+
+// An in-memory workspace standing for the file system beneath the plugin.
+// The engine hands hooks absolute paths under the test's working directory.
+const rel = (p: string, files: Record<string, string>) =>
+  Object.keys(files).find(k => p === k || p.endsWith(`/${k}`)) ?? p.replace(/^.*\/(?=\.tours\/)/, '')
+
+function workspace(on: any, files: Record<string, string>) {
+  on('fs.read', (_: unknown, e: { path: string }) => {
+    const k = rel(e.path, files)
+    if (!(k in files)) throw new Error(`ENOENT ${k}`)
+    return { value: files[k] }
+  })
+  on('fs.write', (_: unknown, e: { path: string; text: string }) => {
+    files[rel(e.path, files)] = e.text
+    return { value: undefined }
+  })
+  on('fs.list', () => ({
+    value: Object.keys(files)
+      .filter(p => p.startsWith('.tours/'))
+      .map(p => ({ name: p.slice(7), kind: 'file', size: 1, mtimeMs: 0, isLink: false })),
+  }))
+  on('clock.after', () => ({ value: { cancel() {} } }))
+  on('command.register', () => ({ value: { command: 'tour' } }))
+  on('tool.register', (_: unknown, e: { name: string }) => ({ value: { name: `mcp__codetour__${e.name}` } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('ui.toast', () => ({ value: undefined }))
+  on('prompt.submit', () => ({ value: {} }))
+  on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
+}
+
+const WRITE = {
+  tool: 'mcp__codetour__tour_write',
+  candidateId: 'payment',
+  title: 'Payment',
+  steps: [
+    { file: 'src/pay.ts', line: 2, title: 'Entry', description: 'Starts here' },
+    { file: 'src/pay.ts', line: 3, endLine: 4, description: 'Charges then saves' },
+  ],
+} as const
+
+test('a flow is recorded only once the person approves it', async ($, on) => {
+  const files: Record<string, string> = { 'src/pay.ts': SRC }
+  workspace(on, files)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  const refused = await $.tool.call(WRITE as any)
+  expect(JSON.stringify(refused)).toContain('not approved')
+  expect(files['.tours/payment.tour']).toBe(undefined)
+
+  await $.command.run({ command: 'tour', args: 'record payment' } as any)
+  const bad = await $.tool.call({ ...WRITE, steps: [{ file: 'src/pay.ts', line: 99, description: 'x' }] } as any)
+  expect(JSON.stringify(bad)).toContain('outside src/pay.ts')
+
+  await $.tool.call(WRITE as any)
+  const tour = JSON.parse(files['.tours/payment.tour']!)
+  expect(tour.$schema).toBe('https://aka.ms/codetour-schema')
+  expect(tour.steps[0]).toEqual({ file: 'src/pay.ts', line: 2, title: 'Entry', description: 'Starts here' })
+  expect(tour.steps[1].line).toBe(4)
+  expect(tour.steps[1].selection.start.line).toBe(3)
+
+  const read = await $.tool.call({ tool: 'mcp__codetour__tour_read', tour: 'payment', context: 1 } as any)
+  const text = JSON.stringify(read)
+  expect(text).toContain('## 2/2')
+  expect(text).toContain('>3    charge()')
+  expect(text).toContain(' 5  }')
+})
+
+test('the pane steps through a tour', async ($, on) => {
+  const files: Record<string, string> = {
+    'src/pay.ts': SRC,
+    '.tours/payment.tour': JSON.stringify({
+      title: 'Payment',
+      steps: [
+        { file: 'src/pay.ts', line: 2, description: 'Starts here' },
+        { file: 'src/pay.ts', line: 4, title: 'Save', description: 'Saves it' },
+      ],
+    }),
+  }
+  workspace(on, files)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({
+      plugin: 'codetour',
+      component: 'Pane',
+      requestId: 'codetour',
+      surface,
+      props: {
+        title: 'Code tours',
+        isFocused: true,
+        bodyColumns: 80,
+        placement: 'dock',
+        scroll: { offset: 0, bodyRows: 40 },
+        view: {},
+      },
+    } as any)
+    await ui.press({ key: 't-payment.tour' })
+    expect((await ui.find({ type: 'Text', text: /Step 1 of 2/ }))?.text).toContain('src/pay.ts:2')
+    await ui.press({ key: 'next' })
+    expect((await ui.find({ type: 'Text', text: /Step 2 of 2/ }))?.text).toContain('src/pay.ts:4')
+    await ui.press({ key: 'finish' })
+    expect(await ui.find({ type: 'Text', text: /^Tours$/ })).toBeTruthy()
+    await ui.unmount()
+  }
+})
+
+test('an edit to a toured file asks for a revision once per turn, and a revision needs no new approval', async ($, on) => {
+  const files: Record<string, string> = {
+    'src/pay.ts': SRC,
+    '.tours/payment.tour': JSON.stringify({
+      title: 'Payment',
+      steps: [{ file: 'src/pay.ts', line: 3, description: 'Charges' }],
+    }),
+  }
+  workspace(on, files)
+  on('tool.call', () => ({ result: {} }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  const edit = { tool: 'Edit', file_path: '/repo/src/pay.ts', old_string: 'save()', new_string: 'persist()' } as const
+  const first = await $.tool.call(edit as any)
+  expect((first as any).context?.join('\n')).toContain('"Payment" (payment.tour) step 1 at line 3')
+  expect(JSON.stringify(await $.tool.call(edit as any))).not.toContain('codetour:')
+
+  const other = await $.tool.call({ ...edit, file_path: '/repo/src/other.ts' } as any)
+  expect(JSON.stringify(other)).not.toContain('codetour:')
+
+  await $.tool.call({
+    tool: 'mcp__codetour__tour_write',
+    revises: 'Payment',
+    title: 'Payment',
+    steps: [{ file: 'src/pay.ts', line: 4, description: 'Persists' }],
+  } as any)
+  expect(JSON.parse(files['.tours/payment.tour']!).steps[0].line).toBe(4)
+
+  const unknown = await $.tool.call({ tool: 'mcp__codetour__tour_write', revises: 'Nope', title: 'x', steps: [{ description: 'x' }] } as any)
+  expect((unknown as any).text).toContain('No tour "Nope" to revise')
+})

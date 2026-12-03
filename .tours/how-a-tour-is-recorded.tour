@@ -1,0 +1,62 @@
+{
+  "$schema": "https://aka.ms/codetour-schema",
+  "title": "How a tour is recorded",
+  "description": "The life of a tour in this mod: Claude proposes a flow, the person approves it, Claude records it, reads it back in one call, and revises it when the code changes.",
+  "isPrimary": true,
+  "steps": [
+    {
+      "file": "hooks/register.tsx",
+      "line": 417,
+      "title": "/tour discover",
+      "description": "The person asks Claude to look for flows worth a tour. The command queues a prompt that tells Claude to survey entry points and **propose** candidates, never to trace them yet."
+    },
+    {
+      "file": "hooks/register.tsx",
+      "line": 454,
+      "title": "Claude proposes",
+      "description": "`tour_propose` stores each candidate in session state and opens the pane. Its answer tells Claude to stop there: the person picks what is valuable."
+    },
+    {
+      "file": "hooks/register.tsx",
+      "line": 294,
+      "title": "Candidates are merged",
+      "description": "Candidates are keyed by a slug of their title. Proposing a flow again updates it but never takes back an approval the person already gave."
+    },
+    {
+      "file": "hooks/register.tsx",
+      "line": 534,
+      "title": "The person approves",
+      "description": "Each proposed flow has **Record** and **Dismiss** buttons in the pane. Record is the person's approval."
+    },
+    {
+      "file": "hooks/register.tsx",
+      "line": 308,
+      "title": "Approval starts the trace",
+      "description": "The candidate is marked approved and a prompt (`recordPrompt`, line 231) asks Claude to trace the real call path and call `tour_write` with the candidate's id."
+    },
+    {
+      "file": "hooks/register.tsx",
+      "line": 473,
+      "title": "tour_write is gated",
+      "description": "A new tour is written only for an approved candidate. A tour that already exists may be revised (`revises`) without asking again: it was approved once."
+    },
+    {
+      "file": "hooks/register.tsx",
+      "line": 180,
+      "title": "Steps are checked against the code",
+      "description": "Every step's path must stay inside the workspace and exist, and its line range must be inside the file. A bad step is refused with the reason, so Claude fixes it rather than saving a broken tour."
+    },
+    {
+      "file": "hooks/register.tsx",
+      "line": 154,
+      "title": "Reading a tour back",
+      "description": "`tour_read` returns every step with its code inline and the focus lines marked `>`, so Claude follows a flow in one call instead of opening each file."
+    },
+    {
+      "file": "hooks/register.tsx",
+      "line": 251,
+      "title": "Keeping tours current",
+      "description": "When Claude edits a file a tour step points at, the edit's result carries a note naming the tour and steps, once per tour per turn. If the change significantly alters the flow, Claude revises the tour in the same task."
+    }
+  ]
+}

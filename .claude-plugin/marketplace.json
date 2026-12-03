@@ -1,0 +1,5 @@
+{
+  "name": "claude-codetour",
+  "owner": { "name": "priorax" },
+  "plugins": [{ "name": "codetour", "source": "./" }]
+}
