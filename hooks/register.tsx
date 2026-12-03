@@ -414,6 +414,79 @@ const auditPrompt = (report: string, only?: string) =>
     'When you are done, call mcp__codetour__tour_audit to confirm, then reply with a short summary per tour: unchanged, or what you fixed.',
   ].join('\n')
 
+// ---- Hint: a section in AGENTS.md / CLAUDE.md so agents without this mod find the tours ----
+
+const HINT_START = '<!-- codetour:start -->'
+const HINT_END = '<!-- codetour:end -->'
+const HINT_FILES = { agents: 'AGENTS.md', claude: 'CLAUDE.md' } as const
+
+/** Plain instructions any agent can follow: none of them need this mod's tools. */
+const hintBlock = (list: TourSummary[]) =>
+  [
+    HINT_START,
+    '## Code tours',
+    '',
+    `This repository records its important flows as [CodeTour](https://aka.ms/codetour-schema) files in \`${DIR}/\`. Each \`.tour\` file is JSON: a \`title\`, a \`description\`, and \`steps\` in execution order, each with a \`file\` (relative to the repository root), a 1-based \`line\` (the end of the step's range; \`selection.start.line\` is its start when there is one), a \`title\` and a markdown \`description\` of what happens there.`,
+    '',
+    '- **Before tracing a flow through the code, check for a tour that covers it** and read it first: it names every hop, in order, with the lines to look at.',
+    '- **When you change code a tour step points at**, update that tour in the same change: fix `line` and `selection` if the code moved, `file` if it was renamed, and the `description` if the behaviour changed. Add or remove steps if the flow itself changed. Keep the file valid JSON.',
+    '- Do not record a new tour unless asked.',
+    ...(list.length
+      ? ['', 'Recorded tours:', '', ...list.map(t => `- \`${DIR}/${t.file}\`: ${t.title}${t.description ? ` (${t.description.split('\n')[0]})` : ''}`)]
+      : []),
+    HINT_END,
+  ].join('\n')
+
+/** Puts the block into `path`, replacing an earlier one in place; `remove` takes it out. */
+async function writeHint($: EngineInterface, path: string, block: string | null): Promise<string> {
+  const old = await $.fs.read(path).catch(() => null)
+  if (old === null) {
+    if (block === null) return `${path}: not there`
+    await $.fs.write(path, `${block}\n`)
+    return `${path}: created`
+  }
+  const a = old.indexOf(HINT_START)
+  const b = old.indexOf(HINT_END, a)
+  let next: string
+  if (a >= 0 && b > a) {
+    const before = old.slice(0, a)
+    const after = old.slice(b + HINT_END.length)
+    if (block !== null) next = `${before}${block}${after}`
+    else {
+      const head = before.replace(/\s+$/, '')
+      const tail = after.replace(/^\s+/, '')
+      next = head && tail ? `${head}\n\n${tail}` : head ? `${head}\n` : tail
+    }
+  } else {
+    if (block === null) return `${path}: no codetour section`
+    next = `${old.replace(/\n*$/, '')}${old.trim() ? '\n\n' : ''}${block}\n`
+  }
+  if (next === old) return `${path}: already up to date`
+  await $.fs.write(path, next)
+  return `${path}: ${block === null ? 'section removed' : a >= 0 ? 'section updated' : 'section added'}`
+}
+
+/** The files `/tour hint` writes: those named, else the instruction files there are, else AGENTS.md. */
+async function hintTargets($: EngineInterface, which: string): Promise<string[] | string> {
+  const w = which.trim().toLowerCase()
+  if (w === 'both') return [HINT_FILES.agents, HINT_FILES.claude]
+  if (w === 'agents' || w === 'agents.md') return [HINT_FILES.agents]
+  if (w === 'claude' || w === 'claude.md') return [HINT_FILES.claude]
+  if (w && w.endsWith('.md') && isSafePath(which.trim())) return [which.trim()]
+  if (w) return `Usage: /tour hint [agents | claude | both | <file>.md | remove [...]]`
+  const present: string[] = []
+  for (const f of Object.values(HINT_FILES)) if (await $.fs.exists(f).catch(() => false)) present.push(f)
+  return present.length ? present : [HINT_FILES.agents]
+}
+
+/** Keeps the tour list in each section already written current, once tours change. */
+async function refreshHints($: EngineInterface, list: TourSummary[]) {
+  for (const f of Object.values(HINT_FILES)) {
+    const text = await $.fs.read(f).catch(() => '')
+    if (text.includes(HINT_START)) await writeHint($, f, hintBlock(list)).catch(() => undefined)
+  }
+}
+
 const recordPrompt = (c: Candidate) =>
   [
     `Trace this flow through the code and record it as a code tour: "${c.title}".`,
@@ -512,8 +585,8 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'tour',
-      description: 'Code tours: open the pane, discover flows to record, record one, audit them for stale steps, or start a tour',
-      argumentHint: '[discover [area] | record <flow> | audit [tour] | <tour name>]',
+      description: 'Code tours: open the pane, discover flows to record, record one, audit them for stale steps, hint other agents to use them, or start a tour',
+      argumentHint: '[discover [area] | record <flow> | audit [tour] | hint [agents|claude|both|remove] | <tour name>]',
     })
     await $.tool.register({
       name: 'tour_read',
@@ -625,6 +698,18 @@ export const register: Register = on => {
       await approve($, c)
       return { text: `Recording tour: ${arg}` }
     }
+    if (verb === 'hint') {
+      const remove = rest[0]?.toLowerCase() === 'remove'
+      const targets = await hintTargets($, remove ? rest.slice(1).join(' ') : arg)
+      if (typeof targets === 'string') return { text: targets, isTextDisplayOnly: true }
+      const block = remove ? null : hintBlock(await refreshTours($))
+      const done: string[] = []
+      for (const f of targets) done.push(await writeHint($, f, block).catch(() => `${f}: could not be written`))
+      return {
+        text: `${done.join('\n')}${remove ? '' : '\nAgents reading it are told to check .tours/ before tracing a flow and to update a tour when they change its code. Commit it with your code; the tour list in it updates when Claude records or revises a tour.'}`,
+        isTextDisplayOnly: true,
+      }
+    }
     if (verb === 'audit') {
       const found = await runAudit($, arg || undefined)
       if (typeof found === 'string') return { text: found, isTextDisplayOnly: true }
@@ -709,7 +794,7 @@ export const register: Register = on => {
     const file = existing?.file ?? `${slug(tour.title)}.tour`
     await $.fs.write(`${DIR}/${file}`, `${JSON.stringify(tour, null, 2)}\n`)
     if (c) await update($, candidates, old => old.filter(o => o.id !== c.id))
-    await refreshTours($)
+    await refreshHints($, await refreshTours($))
     await update($, audits, old => {
       const { [file]: _, ...rest } = old
       return rest

@@ -41,6 +41,7 @@ In the desktop app: click **+** next to the prompt box, then **Plugins**, **Add 
 | `/tour` | Opens the **Code tours** pane: the recorded tours and any proposed flows. |
 | `/tour discover [area]` | Claude surveys the code for flows worth a tour and proposes them. It does not trace them. |
 | `/tour record <flow>` | Claude traces that flow and records it. Typing it counts as your approval. |
+| `/tour hint [agents \| claude \| both]` | Writes a short section into `AGENTS.md` and/or `CLAUDE.md` telling any agent to read `.tours/` before tracing a flow, and to update a tour when it changes the tour's code. `/tour hint remove` takes it out. |
 | `/tour audit [tour]` | Checks every tour (or one) for dead or moved steps, then has Claude check each step against the code and revise what is stale. |
 | `/tour <name>` | Starts that tour in the pane. |
 
@@ -71,6 +72,8 @@ Four tools, and a short note in the system prompt listing the recorded tours:
 - with git, against the commit the tour was last committed in: a file renamed (with its new path) or deleted since, focus lines that were rewritten, and code that only moved (with its new line numbers).
 
 Then Claude reads each tour, checks that every description is still true of the code, revises the tours that need it (no approval needed), and confirms with `tour_audit`. A tour that no longer parses can be rewritten too. The git checks are skipped when there is no git, or while the tour file has uncommitted changes, since a freshly written tour was just checked.
+
+**Telling other agents.** Agents without this mod (Codex, Cursor, Claude Code without the plugin) don't know the tours exist. `/tour hint` writes a short, tool-agnostic section between `<!-- codetour:start -->` and `<!-- codetour:end -->` markers: what a `.tour` file holds, to read the matching tour before tracing a flow, and to fix a tour's lines and descriptions in the same change as the code. With no argument it goes into whichever of `AGENTS.md` and `CLAUDE.md` exist, or creates `AGENTS.md` if neither does. It also lists the recorded tours. Running it again updates the section in place, and the list stays current by itself whenever Claude records or revises a tour.
 
 ## The files
 

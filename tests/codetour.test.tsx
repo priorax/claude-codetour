@@ -5,7 +5,8 @@ const SRC = ['import x', 'function pay() {', '  charge()', '  save()', '}', 'exp
 // An in-memory workspace standing for the file system beneath the plugin.
 // The engine hands hooks absolute paths under the test's working directory.
 const rel = (p: string, files: Record<string, string>) =>
-  Object.keys(files).find(k => p === k || p.endsWith(`/${k}`)) ?? p.replace(/^.*\/(?=\.tours\/)/, '')
+  Object.keys(files).find(k => p === k || p.endsWith(`/${k}`)) ??
+  p.replace(/^.*\/(?=\.tours\/)/, '').replace(/^\/.*\/(?=[^/]+\.md$)/, '')
 
 // `git` answers a git argv (without its leading `-c core.quotepath=off`); absent, there is no git.
 function workspace(on: any, files: Record<string, string>, git?: (args: string[]) => string | null) {
@@ -225,4 +226,36 @@ test('with git, an audit follows code that moved or was renamed since the tour w
   expect(out).toContain('step 1 (src/pay.ts:2): the code moved: lines 2 are now 4')
   expect(out).toContain('step 2 (src/pay.ts:1): the focused lines changed since the tour was last committed (abc1234)')
   expect(out).toContain('step 3 (src/old.ts:1): file not found: renamed to src/new.ts')
+})
+
+test('a hint section tells other agents about the tours, stays current, and comes out cleanly', async ($, on) => {
+  const files: Record<string, string> = {
+    'src/pay.ts': SRC,
+    'CLAUDE.md': '# Project\n\nUse pnpm.\n',
+    '.tours/payment.tour': JSON.stringify({ title: 'Payment', description: 'Charging a card', steps: [{ file: 'src/pay.ts', line: 3, description: 'Charges' }] }),
+  }
+  workspace(on, files)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  // With only CLAUDE.md present, that is where it goes, below what was there.
+  const added = JSON.stringify(await $.command.run({ command: 'tour', args: 'hint' } as any))
+  expect(added).toContain('CLAUDE.md: section added')
+  expect(files['AGENTS.md']).toBe(undefined)
+  expect(files['CLAUDE.md']!.startsWith('# Project\n\nUse pnpm.\n\n<!-- codetour:start -->')).toBe(true)
+  expect(files['CLAUDE.md']).toContain('`.tours/payment.tour`: Payment (Charging a card)')
+
+  expect(JSON.stringify(await $.command.run({ command: 'tour', args: 'hint' } as any))).toContain('already up to date')
+
+  // A recorded tour updates the list in place: still one section.
+  await $.command.run({ command: 'tour', args: 'record refunds' } as any)
+  await $.tool.call({ tool: 'mcp__codetour__tour_write', candidateId: 'refunds', title: 'Refunds', steps: [{ file: 'src/pay.ts', line: 4, description: 'Saves' }] } as any)
+  expect(files['CLAUDE.md']).toContain('`.tours/refunds.tour`: Refunds')
+  expect(files['CLAUDE.md']!.split('codetour:start').length).toBe(2)
+
+  expect(JSON.stringify(await $.command.run({ command: 'tour', args: 'hint agents' } as any))).toContain('AGENTS.md: created')
+  expect(files['AGENTS.md']).toContain('Before tracing a flow')
+
+  expect(JSON.stringify(await $.command.run({ command: 'tour', args: 'hint remove claude' } as any))).toContain('section removed')
+  expect(files['CLAUDE.md']).toBe('# Project\n\nUse pnpm.\n')
+  expect(JSON.stringify(await $.command.run({ command: 'tour', args: 'hint nonsense' } as any))).toContain('Usage')
 })
