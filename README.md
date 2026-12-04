@@ -41,10 +41,12 @@ In the desktop app: click **+** next to the prompt box, then **Plugins**, **Add 
 | `/tour` | Opens the **Code tours** pane: the recorded tours and any proposed flows. |
 | `/tour discover [area]` | Claude surveys the code for flows worth a tour and proposes them. It does not trace them. |
 | `/tour record <flow>` | Claude traces that flow and records it. Typing it counts as your approval. |
+| `/tour audit [tour]` | Checks every tour (or one) for dead or moved steps, then has Claude check each step against the code and revise what is stale. |
 | `/tour <name>` | Starts that tour in the pane. |
 
 In the pane:
 
+- **Audit** (`a`) runs `/tour audit` on every tour; afterwards, a tour with problems shows **⚠ n stale**.
 - **Proposed flows** each have **Record** and **Dismiss**. Record approves the flow and Claude traces and saves it.
 - In a tour: **Previous** (`p`), **Next** (`n`), **End tour** (`e`), and a **Go to step** picker. On the last step, Next becomes **Next tour** when the tour sets `nextTour`, or **Finish**.
 - The step's lines are boxed, with a few lines of code around them.
@@ -53,13 +55,23 @@ In the pane:
 
 ## What Claude gets
 
-Three tools, and a short note in the system prompt listing the recorded tours:
+Four tools, a skill, and a short note in the system prompt listing the recorded tours:
 
-- **`tour_read`** returns a whole tour in one result: each step's description and its code, the focus lines marked `>`. If the code has moved under a step, it says so.
+- **`tour_read`** returns a whole tour in one result: each step's description and its code, the focus lines marked `>`. If the code has moved under a step, it says so at the top.
+- **`tour_audit`** checks tours for stale steps without changing them (see below).
+- **The `code-tours` skill** ([`skills/code-tours/SKILL.md`](skills/code-tours/SKILL.md)) loads with the plugin and is versioned with it, so a change to how agents should treat tours ships as a plugin release, with nothing written into your repository's `CLAUDE.md` or `AGENTS.md`. It covers the `.tour` format, reading a tour before tracing a flow, updating a tour in the same change as its code, and how to audit tours. It uses the tools below when they're available and falls back to editing the JSON by hand, so the same file works for an agent that reads [Agent Skills](https://agentskills.io) without this mod.
 - **`tour_propose`** puts candidate flows in your pane. Claude is told to stop there.
 - **`tour_write`** saves a tour. A new tour needs a flow you approved. Every step's file and lines are checked, and a bad step is refused with the reason. A tour that already exists may be revised (`revises`) without asking again.
 
 **Keeping tours current.** When Claude edits a file a tour step points at, the edit's result tells Claude which tours and steps use it (once per tour per turn). If the change significantly alters the flow, or only shifts its lines, Claude revises the tour in the same task, and you get a toast when it does.
+
+**Auditing tours changed outside Claude.** People edit code by hand, other agents don't know about tours, and shell edits skip the revision note, so a tour can drift without anyone being told. `/tour audit` catches that. First it checks each step mechanically:
+
+- the file or directory still exists, and the lines are inside the file and not blank;
+- the `.tour` file is valid JSON, and `nextTour` names a real tour;
+- with git, against the commit the tour was last committed in: a file renamed (with its new path) or deleted since, focus lines that were rewritten, and code that only moved (with its new line numbers).
+
+Then Claude reads each tour, checks that every description is still true of the code, revises the tours that need it (no approval needed), and confirms with `tour_audit`. A tour that no longer parses can be rewritten too. The git checks are skipped when there is no git, or while the tour file has uncommitted changes, since a freshly written tour was just checked.
 
 ## The files
 
@@ -68,8 +80,8 @@ Tours are plain CodeTour files in `.tours/` at the workspace root, so the VS Cod
 ## Limits
 
 - Proposed flows last for the session; recorded tours are files and last.
-- Steps point at line numbers. Claude is told to revise a tour when its own edits touch it, but an edit made outside Claude can leave a step pointing at the wrong line; `tour_read` flags a step whose line is past the end of the file.
-- Edits made through shell commands (`sed`, scripts) don't trigger the revision note; Edit and Write do.
+- Steps point at line numbers. Claude is told to revise a tour when its own edits touch it, but an edit made outside Claude can leave a step pointing at the wrong line until you run `/tour audit`. Without git, the audit catches only dead paths and lines past the end or blank; a step that now sits on the wrong code is left to Claude's review.
+- Edits made through shell commands (`sed`, scripts) don't trigger the revision note; Edit and Write do. `tour_read` still flags the steps they leave stale.
 
 ## Develop
 

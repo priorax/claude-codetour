@@ -6,57 +6,63 @@
   "steps": [
     {
       "file": "hooks/register.tsx",
-      "line": 417,
+      "line": 615,
       "title": "/tour discover",
       "description": "The person asks Claude to look for flows worth a tour. The command queues a prompt that tells Claude to survey entry points and **propose** candidates, never to trace them yet."
     },
     {
       "file": "hooks/register.tsx",
-      "line": 454,
+      "line": 674,
       "title": "Claude proposes",
       "description": "`tour_propose` stores each candidate in session state and opens the pane. Its answer tells Claude to stop there: the person picks what is valuable."
     },
     {
       "file": "hooks/register.tsx",
-      "line": 294,
+      "line": 480,
       "title": "Candidates are merged",
       "description": "Candidates are keyed by a slug of their title. Proposing a flow again updates it but never takes back an approval the person already gave."
     },
     {
       "file": "hooks/register.tsx",
-      "line": 534,
+      "line": 763,
       "title": "The person approves",
       "description": "Each proposed flow has **Record** and **Dismiss** buttons in the pane. Record is the person's approval."
     },
     {
       "file": "hooks/register.tsx",
-      "line": 308,
+      "line": 494,
       "title": "Approval starts the trace",
       "description": "The candidate is marked approved and a prompt (`recordPrompt`, line 231) asks Claude to trace the real call path and call `tour_write` with the candidate's id."
     },
     {
       "file": "hooks/register.tsx",
-      "line": 473,
+      "line": 693,
       "title": "tour_write is gated",
       "description": "A new tour is written only for an approved candidate. A tour that already exists may be revised (`revises`) without asking again: it was approved once."
     },
     {
       "file": "hooks/register.tsx",
-      "line": 180,
+      "line": 185,
       "title": "Steps are checked against the code",
       "description": "Every step's path must stay inside the workspace and exist, and its line range must be inside the file. A bad step is refused with the reason, so Claude fixes it rather than saving a broken tour."
     },
     {
       "file": "hooks/register.tsx",
-      "line": 154,
+      "line": 159,
       "title": "Reading a tour back",
       "description": "`tour_read` returns every step with its code inline and the focus lines marked `>`, so Claude follows a flow in one call instead of opening each file."
     },
     {
       "file": "hooks/register.tsx",
-      "line": 251,
+      "line": 437,
       "title": "Keeping tours current",
       "description": "When Claude edits a file a tour step points at, the edit's result carries a note naming the tour and steps, once per tour per turn. If the change significantly alters the flow, Claude revises the tour in the same task."
+    },
+    {
+      "file": "hooks/register.tsx",
+      "line": 287,
+      "title": "Auditing for drift",
+      "description": "Edits made outside Claude (by hand, by another agent, in a later commit) never pass through the Edit hook, so `/tour audit` and `tour_audit` check every step from the outside: the file or directory still exists, the lines are inside the file and not blank, and, when git has the tour's last commit, whether the file was renamed or deleted since and whether the focused lines were rewritten or merely moved (with their new line numbers). `/tour audit` then hands the report to Claude to check each description against the code and revise what is stale."
     }
   ]
 }
