@@ -6,37 +6,37 @@
   "steps": [
     {
       "file": "hooks/register.tsx",
-      "line": 688,
+      "line": 615,
       "title": "/tour discover",
       "description": "The person asks Claude to look for flows worth a tour. The command queues a prompt that tells Claude to survey entry points and **propose** candidates, never to trace them yet."
     },
     {
       "file": "hooks/register.tsx",
-      "line": 759,
+      "line": 674,
       "title": "Claude proposes",
       "description": "`tour_propose` stores each candidate in session state and opens the pane. Its answer tells Claude to stop there: the person picks what is valuable."
     },
     {
       "file": "hooks/register.tsx",
-      "line": 553,
+      "line": 480,
       "title": "Candidates are merged",
       "description": "Candidates are keyed by a slug of their title. Proposing a flow again updates it but never takes back an approval the person already gave."
     },
     {
       "file": "hooks/register.tsx",
-      "line": 848,
+      "line": 763,
       "title": "The person approves",
       "description": "Each proposed flow has **Record** and **Dismiss** buttons in the pane. Record is the person's approval."
     },
     {
       "file": "hooks/register.tsx",
-      "line": 567,
+      "line": 494,
       "title": "Approval starts the trace",
       "description": "The candidate is marked approved and a prompt (`recordPrompt`, line 231) asks Claude to trace the real call path and call `tour_write` with the candidate's id."
     },
     {
       "file": "hooks/register.tsx",
-      "line": 778,
+      "line": 693,
       "title": "tour_write is gated",
       "description": "A new tour is written only for an approved candidate. A tour that already exists may be revised (`revises`) without asking again: it was approved once."
     },
@@ -54,7 +54,7 @@
     },
     {
       "file": "hooks/register.tsx",
-      "line": 510,
+      "line": 437,
       "title": "Keeping tours current",
       "description": "When Claude edits a file a tour step points at, the edit's result carries a note naming the tour and steps, once per tour per turn. If the change significantly alters the flow, Claude revises the tour in the same task."
     },

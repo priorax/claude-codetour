@@ -41,7 +41,6 @@ In the desktop app: click **+** next to the prompt box, then **Plugins**, **Add 
 | `/tour` | Opens the **Code tours** pane: the recorded tours and any proposed flows. |
 | `/tour discover [area]` | Claude surveys the code for flows worth a tour and proposes them. It does not trace them. |
 | `/tour record <flow>` | Claude traces that flow and records it. Typing it counts as your approval. |
-| `/tour hint [agents \| claude \| both]` | Writes a short section into `AGENTS.md` and/or `CLAUDE.md` telling any agent to read `.tours/` before tracing a flow, and to update a tour when it changes the tour's code. `/tour hint remove` takes it out. |
 | `/tour audit [tour]` | Checks every tour (or one) for dead or moved steps, then has Claude check each step against the code and revise what is stale. |
 | `/tour <name>` | Starts that tour in the pane. |
 
@@ -56,10 +55,11 @@ In the pane:
 
 ## What Claude gets
 
-Four tools, and a short note in the system prompt listing the recorded tours:
+Four tools, a skill, and a short note in the system prompt listing the recorded tours:
 
 - **`tour_read`** returns a whole tour in one result: each step's description and its code, the focus lines marked `>`. If the code has moved under a step, it says so at the top.
 - **`tour_audit`** checks tours for stale steps without changing them (see below).
+- **The `code-tours` skill** ([`skills/code-tours/SKILL.md`](skills/code-tours/SKILL.md)) loads with the plugin and is versioned with it, so a change to how agents should treat tours ships as a plugin release, with nothing written into your repository's `CLAUDE.md` or `AGENTS.md`. It covers the `.tour` format, reading a tour before tracing a flow, updating a tour in the same change as its code, and how to audit tours. It uses the tools below when they're available and falls back to editing the JSON by hand, so the same file works for an agent that reads [Agent Skills](https://agentskills.io) without this mod.
 - **`tour_propose`** puts candidate flows in your pane. Claude is told to stop there.
 - **`tour_write`** saves a tour. A new tour needs a flow you approved. Every step's file and lines are checked, and a bad step is refused with the reason. A tour that already exists may be revised (`revises`) without asking again.
 
@@ -72,8 +72,6 @@ Four tools, and a short note in the system prompt listing the recorded tours:
 - with git, against the commit the tour was last committed in: a file renamed (with its new path) or deleted since, focus lines that were rewritten, and code that only moved (with its new line numbers).
 
 Then Claude reads each tour, checks that every description is still true of the code, revises the tours that need it (no approval needed), and confirms with `tour_audit`. A tour that no longer parses can be rewritten too. The git checks are skipped when there is no git, or while the tour file has uncommitted changes, since a freshly written tour was just checked.
-
-**Telling other agents.** Agents without this mod (Codex, Cursor, Claude Code without the plugin) don't know the tours exist. `/tour hint` writes a short, tool-agnostic section between `<!-- codetour:start -->` and `<!-- codetour:end -->` markers: what a `.tour` file holds, to read the matching tour before tracing a flow, and to fix a tour's lines and descriptions in the same change as the code. With no argument it goes into whichever of `AGENTS.md` and `CLAUDE.md` exist, or creates `AGENTS.md` if neither does. It also lists the recorded tours. Running it again updates the section in place, and the list stays current by itself whenever Claude records or revises a tour.
 
 ## The files
 
